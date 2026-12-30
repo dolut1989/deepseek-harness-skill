@@ -1,0 +1,22 @@
+# Local state and credentials
+.env
+.env.*
+*.pem
+*.key
+.credentials*
+*.patch.yml
+*.before.yml
+connection.json
+adapter-status.json
+bindings.jsonl
+runs/
+.dsh/
+.codex/
+*.log
+*.jsonl
+node_modules/
+coverage/
+*.zip
+*.bak
+.DS_Store
+Thumbs.db

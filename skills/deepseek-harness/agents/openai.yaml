@@ -1,0 +1,4 @@
+interface:
+  display_name: "DeepSeek Harness"
+  short_description: "Ask DeepSeek in a named desktop chat"
+  default_prompt: "Use $deepseek-harness to get a second opinion in my selected Harness chat."
