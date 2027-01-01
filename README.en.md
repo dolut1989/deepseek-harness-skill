@@ -2,9 +2,21 @@
 
 [![Windows checks](https://github.com/dolut1989/deepseek-harness-skill/actions/workflows/test.yml/badge.svg)](https://github.com/dolut1989/deepseek-harness-skill/actions/workflows/test.yml) · [Download ZIP](https://github.com/dolut1989/deepseek-harness-skill/releases/latest) · [Русский](README.md) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
 
-Version 0.3.0 creates and binds a visible Harness Desktop chat on first use from a Windows project root. Run `harness-chat ensure` to do so without sending a prompt. Existing bindings take priority. Missing or renamed destinations stop the request.
+## Version 0.4.0
 
-Document jobs automatically select an analyst or editor session. Ordinary Codex threads in the same project reuse matching verified results with separate tickets. Start each blind check in a fresh Codex thread with `--role reviewer`. Reviewers get separate sessions and private caches. Older answers stay private. See [Document analysis](skills/deepseek-harness/references/documents.md).
+- Local semantic suggestions show up to three related questions with checked citations. They never substitute for exact matches.
+- Recheck only changed Markdown sections and their declared dependents. The first run analyzes each section separately.
+- At 85% context pressure a managed Harness chat continues in a new visible session. Codex stays in the same thread. Only an authorized brief can carry decisions forward.
+- `codex-deepseek.ps1 report --html` separates provider usage, text estimates and optional paired Codex measurements for document jobs.
+- On a later project request, archive eligible superseded sessions after 90 idle days. Preview with `harness-chat archive-preview` and restore with `harness-chat restore --session-id ID`. No deletion or background service.
+
+[Local model and commands](skills/deepseek-harness/references/documents.md#smart-reuse) · [Continuations and archive safeguards](skills/deepseek-harness/references/protocol.md#continuations)
+
+## Project chats
+
+The skill creates and binds a visible Harness Desktop chat on first use from a Windows project root. Run `harness-chat ensure` to do so without sending a prompt. Existing bindings take priority. Missing or renamed destinations stop the request.
+
+Document jobs automatically select an analyst or editor session. Ordinary Codex threads in the same project reuse matching verified results with separate tickets. Start each blind check in a fresh Codex thread with `--role reviewer`. Reviewers get separate sessions and private caches. Version 0.3.0 exact results remain compatible. Older answers stay private. See [Document analysis](skills/deepseek-harness/references/documents.md).
 
 | Mode | Try asking Codex | Expected result |
 |---|---|---|
@@ -38,7 +50,7 @@ $client = Join-Path $env:USERPROFILE '.local\bin\harness-chat.cmd'
 
 4. Ask Codex to use `$deepseek-harness`. Name the exact destination and material you authorize. If two titles match, check the project path and session ID.
 
-### Upgrading from 0.1.0 or 0.2.0
+### Upgrading from 0.1.0, 0.2.0 or 0.3.0
 
 Run the preview in the newly extracted directory. Quit Harness before applying.
 

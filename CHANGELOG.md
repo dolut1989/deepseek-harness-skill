@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/dolut1989/deepseek-harness-skill/releases/tag/v0.4.0)
+
+- Add local multilingual suggestions and explicit Markdown dependencies. Check quotations at their current lines.
+- Continue managed sessions at 85% pressure and preserve original request receipts. Transfer only an approved brief.
+- Preview and restore reversible archives. Check superseded sessions after 90 idle days.
+- Report document counters and text estimates separately. Preserve compatible 0.3.0 results and support verified upgrades from all three releases.
+
 ## [0.3.0](https://github.com/dolut1989/deepseek-harness-skill/releases/tag/v0.3.0)
 
 - Create and reuse a visible project chat with `ensure` or the first send. Check names, working directories and the direct DeepSeek model before dispatch.

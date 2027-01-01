@@ -12,7 +12,7 @@ $exe = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\DeepSeek Harness.e
 $files = @('SKILL.md','agents\openai.yaml','scripts\api.cjs','scripts\cli.cjs','scripts\core.cjs','scripts\discovery.mjs','references\protocol.md')
 $documentBin = Join-Path $env:USERPROFILE '.local\bin\codex-deepseek.ps1'
 $added = @('scripts\bridge.py','scripts\server.py','scripts\transport.cjs','scripts\discuss.py','references\documents.md')
-$files += $added + @('scripts\routes.cjs')
+$files += $added + @('scripts\routes.cjs','scripts\retention.cjs','scripts\semantic.py','scripts\setup_models.py','scripts\sections.py','scripts\meter.py')
 $utf = [Text.UTF8Encoding]::new($false,$true)
 $uri = [Uri]::new((Join-Path $target 'scripts\discovery.mjs')).AbsoluteUri.Replace("'","''")
 $snippet = @(
@@ -66,7 +66,25 @@ if ($Upgrade) {
         throw 'Unexpected permissions on existing state.'
     }
     $hasDocuments = Test-Path -LiteralPath $documentBin
-    if ($hasDocuments) {
+    if ($hasDocuments -and (Test-Path -LiteralPath (Join-Path $target 'scripts\routes.cjs'))) {
+        $version='v0.3.0'
+        if ((Get-TextHash $documentBin) -ne (Get-TextHash (Join-Path $PSScriptRoot 'codex-deepseek.ps1'))) { throw 'Custom document launcher.' }
+        $originalHashes=@{
+            'SKILL.md'='775CE16848166F997A6D805219F9A18B61BB8FF8107D3A27A599C817273AFA74'
+            'agents\openai.yaml'='150DC7ACEECC8E337FFDE92AC1F01BCD8CC8C845CDAD46C56B134E3E0D820DE7'
+            'references\documents.md'='68FF1E3D9BE2552D0C6034FD02B8932AB103DAC54E0595159602AE6C086DBDF7'
+            'references\protocol.md'='EDF813CE46464E788AA6D81E34CC25264A385CB225BAD0024B95A2874B614DE2'
+            'scripts\api.cjs'='86AC218BF4A2DF4FA434AE9E50CDAD61AC4A6457ACC41BF7FB7FA5028109A771'
+            'scripts\bridge.py'='93CC6E91B86E229E6D3C92BB7F68BF35A25BD8F510704E425BB22D2B1F002BBA'
+            'scripts\cli.cjs'='39F32C4091CBD0C8BFB3CDA3BB33ED7D465BB2E7CF5C8A1EBF9475DE6870A204'
+            'scripts\core.cjs'='13E84ADB7728482D8B6E352ACC5DCDC3AD78E825CE1A618665605CF94D14E969'
+            'scripts\discovery.mjs'='997E1E668E33825C60547ABAF8854A191CB08BCF7269D5124CA1E9053849B1F2'
+            'scripts\discuss.py'='A4F815288061B5DACEF16AEFE46CA07C3307754FB7419D2E65D5EEE782CFBAF6'
+            'scripts\routes.cjs'='F889FE5FE3A0CB3182E8405189E498D2BA6B654AD00093220D5ED51F2DD01023'
+            'scripts\server.py'='490C1DD7D4BD36024167894A0133D8005060577B8F79EBAEF05405E10DDFA318'
+            'scripts\transport.cjs'='B8AC349AC120309F3241BD465161883420C6418C693B9D03EB0E1AFE2000ECC1'
+        }
+    } elseif ($hasDocuments) {
         $version='v0.2.0'
         if ((Get-TextHash $documentBin) -ne (Get-TextHash (Join-Path $PSScriptRoot 'codex-deepseek.ps1'))) { throw 'Custom document launcher.' }
         $originalHashes=@{
@@ -111,7 +129,7 @@ if ($Upgrade) {
     Write-Output "Upgrade $version in $target. Back up original files under $state. Keep Harness settings, bindings and runs."
     if (!$Install) { Write-Output 'Preview only. Use -Upgrade -Install to apply.'; return }
     Assert-DesktopClosed
-    $backup = Join-Path $state ('before-0.3.0-' + [guid]::NewGuid().ToString())
+    $backup = Join-Path $state ('before-0.4.0-' + [guid]::NewGuid().ToString())
     foreach ($f in $originalHashes.Keys) {
         $to = Join-Path $backup $f
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent $to))

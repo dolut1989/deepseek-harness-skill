@@ -53,7 +53,7 @@ async function run(cmd,save) {
   if(cmd.action==='ensure'){
     const api=await connect();
     try{
-      const chat=await ensureRoute(api,cmd.project,cmd.role,cmd.caller);
+      const chat=await ensureRoute(api,cmd.project,cmd.role,cmd.caller,true);
       return {state:'bound',session:chat.sessionId,title:chat.title,created:chat.created};
     }finally{await api.close();}
   }

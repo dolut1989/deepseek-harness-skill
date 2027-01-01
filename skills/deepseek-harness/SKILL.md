@@ -1,6 +1,6 @@
 ---
 name: deepseek-harness
-description: Use DeepSeek Harness on Windows for authorized discussions, cited document analysis, project-wide result reuse and isolated independent review. Automatically create or reuse the correct project and role chat. Подходит для совместного анализа с DeepSeek, кэша проекта и независимой проверки.
+description: Use DeepSeek Harness on Windows for authorized discussions, cited document analysis, project-wide result reuse and isolated independent review. Automatically create or reuse the correct project and role chat. Use for related questions, incremental Markdown, token reports, context handoff and archiving. Подходит для совместного анализа с DeepSeek, кэша проекта и независимой проверки.
 ---
 
 # DeepSeek Harness
@@ -14,6 +14,14 @@ description: Use DeepSeek Harness on Windows for authorized discussions, cited d
 For independent checks use a fresh Codex thread, only `--role reviewer` and approved evidence. Never pass answer keys, previous conclusions or private tickets to a reviewer. Never use a shared conversation for blind review.
 
 Prefer local commands for simple search and arithmetic. Free-form conversations are not cached document jobs.
+
+## Version 0.4.0
+
+- Always try an exact cache-only lookup first. On a miss for a related question, use local `similar` suggestions with the same ticket. Inspect evidence and remaining differences. Never silently substitute a previous answer.
+- For repeated independent Markdown analyses select `--sections` from the first run. Map dependencies with `--depends Target=Source`. Use the whole document for cross-section questions or uncertain dependencies. Check all missing sections before an authorized dispatch.
+- Use `report --html` for aggregate document usage. Separate measured counters, estimates, and user-entered comparisons. See [smart reuse](references/documents.md#smart-reuse).
+- At important decisions in an authorized ongoing managed discussion, prepare a concise, updated project brief in an untracked approved JSON file. Keep decisions, constraints, next action and a verifiable keyFact. Omit rejected ideas and superseded details. Send with `--handoff-file`. Ask the successor to mention that fact when it matters. At 85% pressure a fresh managed request can continue in a new Harness session. Preserve explicitly selected destinations and reviewer isolation.
+- Review `archive-preview` for old automatic chats, verify unresolved handoffs, and use `restore --session-id ID` on request. Only confirmed superseded chats qualify after 90 idle days. See [continuations](references/protocol.md#continuations). No permanent deletion.
 
 ## Scope
 

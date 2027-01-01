@@ -232,4 +232,99 @@ class Cases(unittest.TestCase):
         self.assertEqual(self.run_job(t)['state'],'completed')
         self.assertEqual(len(self.sent),1)
 
+
+    def test_suggestions_revalidate_and_keep_cache_separate(self):
+        import semantic
+        from unittest.mock import patch
+        self.run_job(self.prep(question='Где хранится текст?'))
+        t=self.prep(question='Куда помещён документ?')
+        def identical(batch):return [[0.,1.]]*len(batch)
+        with patch.object(semantic,'model',return_value=identical):
+            match=self.repo.similar(t,self.root,self.user)
+            self.assertEqual(match['remote_calls'],0)
+            self.assertEqual(match['matches'][0]['data'],self.answer)
+            self.assertEqual(self.repo.call(t,self.root,self.user,cache_only=True)['state'],'cache-miss')
+            for q in ['Где не хранится текст?', 'Где хранится текст 9?']:
+                self.assertFalse(self.repo.similar(self.prep(question=q),self.root,self.user)['matches'])
+            for changes in [dict(model='another'),dict(role='editor',session='session-'+str(uuid.uuid4())),dict(sources=['a.md'])]:
+                other=self.prep(question='Куда помещён документ?',**changes)
+                self.assertEqual(self.repo.similar(other,self.root,self.user)['matches'],[])
+            user=str(uuid.uuid4())
+            private=self.prep(question='Куда помещён документ?',role='reviewer',recipient=user,session='session-'+str(uuid.uuid4()))
+            self.assertFalse(self.repo.similar(private,self.root,user)['matches'])
+            with self.assertRaises(b.Refused):self.repo.similar(t,self.root,user)
+            self.doc.write_text('other\nИзменённый текст 7.',encoding='utf-8')
+            with self.assertRaisesRegex(b.Refused,'stale-input'):self.repo.similar(t,self.root,self.user)
+        self.assertEqual(len(self.sent),1)
+
+    def test_offline_search_without_weights(self):
+        import semantic
+        def unavailable(*a):raise OSError()
+        backend,items=semantic.rank('детали тестового проекта',[dict(question='детали тестового проекта?')],unavailable)
+        self.assertEqual((backend,len(items)),('lexical-only',1))
+
+    def test_sections_incremental(self):
+        text='# Общие правила\nВезде.\n## База\nЧисло 7.\n## Глава\nЧисло 8.\n## Итог\nЧисло 9.\n## Другое\nЧисло 10.'
+        self.doc.write_text(text,encoding='utf-8')
+        def fake(req):
+            packet=json.loads(req['text'].split('\n',1)[1])
+            self.answer={'answer':'OK','citations':[dict(src=1,line=2,quote=packet['documents'][0]['text'].split('\n')[1])]}
+            return self.fake(req)
+        self.repo.transport=fake
+        def plan():return self.prep(sources=['a.md'],parts=['Глава=База','Итог=Глава'])
+        initial=plan()
+        self.assertEqual(self.repo.call(initial,self.root,self.user,cache_only=True)['reused'],0)
+        self.assertFalse(self.sent)
+        self.assertEqual(len(self.run_job(initial)['analyzed']),4)
+        self.doc.write_text(text.replace('7.','77.\nПравка.'),encoding='utf-8')
+        with self.assertRaisesRegex(b.Refused,'stale-input'):self.run_job(initial)
+        second=plan()
+        self.assertEqual(self.repo.call(second,self.root,self.user,cache_only=True)['missing'],['База','Глава','Итог'])
+        self.assertEqual(len(self.sent),4)
+        result=self.run_job(second)
+        self.assertEqual(result['reused'],1)
+        self.assertEqual(result['data']['sections'][-1]['citations'][0]['line'],11)
+        self.assertEqual(len(self.sent),7)
+        self.assertTrue(all('Число 10.' not in req['text'] for req in self.sent[4:]))
+        self.assertEqual(self.run_job(second)['remote_calls'],0)
+        self.assertEqual(self.repo.report(self.root,self.user)['cache_hits'],5)
+        self.doc.write_text(text.replace('Везде.','Везде с июня.'),encoding='utf-8')
+        self.assertEqual(len(self.run_job(plan())['analyzed']),4)
+
+    def test_invalid_plans(self):
+        self.doc.write_text('# A\nB\n# C\nD',encoding='utf-8')
+        for edges in [['A=Z'],['A=C','C=A']]:
+            with self.assertRaises(b.Refused):self.prep(sources=['a.md'],parts=edges)
+        for text in ['# repeated\n# repeated\n','# A\n~~~\n# code\n']:
+            self.doc.write_text(text,encoding='utf-8')
+            with self.assertRaises(b.Refused):self.prep(sources=['a.md'],parts=[])
+        self.assertFalse(self.sent)
+
+    def test_section_recovery(self):
+        self.doc.write_text('# One\nтекст 7\n# Two\nтекст 7',encoding='utf-8')
+        t=self.prep(sources=['a.md'],parts=[])
+        self.delay=True
+        self.assertEqual(self.run_job(t)['state'],'pending')
+        self.assertEqual(self.run_job(t)['state'],'pending')
+        self.assertEqual(self.run_job(t)['analyzed'],['One','Two'])
+        self.assertEqual(len(self.sent),2)
+        self.assertEqual(self.repo.report(self.root,self.user)['cache_hits'],0)
+
+    def test_report_and_private_scope(self):
+        t=self.prep()
+        self.run_job(t)
+        self.run_job(t)
+        result=self.repo.report(self.root,self.user,html=True)
+        self.assertIsNone(result['codex_measured_by_user'])
+        self.assertEqual((result['provider_jobs'],result['cache_hits'],result['deepseek_repeat_estimate']),(1,1,52))
+        doc=Path(result['report']).read_text(encoding='utf-8')
+        self.assertNotIn(t,doc)
+        self.assertNotIn('текст 7',doc)
+        self.assertEqual(self.repo.report(self.root,self.user,105,135)['codex_measured_by_user']['difference'],-30)
+        with self.assertRaises(b.Refused):self.repo.report(self.root,self.user,111)
+        peer=str(uuid.uuid4())
+        self.prep(recipient=peer,role='reviewer',session='session-'+str(uuid.uuid4()))
+        self.assertEqual(self.repo.report(self.root,peer)['cache_hits'],0)
+        self.assertIsNone(self.repo.report(self.root,peer)['deepseek_reported'])
+
 if __name__=='__main__':unittest.main(verbosity=2)

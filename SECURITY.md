@@ -21,3 +21,9 @@ Use the repository's private vulnerability reporting option if available. Otherw
 ## Shared results in 0.3.0
 
 An ordinary verified answer is visible to other authorized threads with an exact matching task in the same project and role, including across named sessions. Avoid shared analysis for material restricted to a single recipient. Private reviewers require a fresh thread and automatic routing. Their results are excluded from the shared index. This protects the bridge workflow within a trusted Windows profile. It cannot isolate someone with direct filesystem or Harness access. Preparing an automatic destination exposes the project folder name and role in the local Harness UI. The public installer keeps your default model and Codex instructions unchanged.
+
+## Local reuse and retention in 0.4.0
+
+A similar-question search may show earlier questions and cited answers within the authorized project role when the exact input files and ranges match. Use separate projects for distinct confidentiality boundaries. The optional encoder runs locally with pinned model file hashes. The setup command contacts the listed model and vocabulary hosts. Treat all output as untrusted. A document report contains aggregate counts for the project team or the current private reviewer.
+
+A handoff can include a short, approved brief in a successor session. Only supply information authorized for continued discussion. The local receipt includes the check phrase. A matching phrase establishes a mechanical handoff check only. Never use a secret as a check phrase. The skill requests only reversible archival of eligible superseded sessions through the local Harness API. There is no session deletion or force-stop command. Pin sessions that must remain visible.

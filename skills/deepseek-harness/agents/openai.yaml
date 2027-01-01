@@ -1,4 +1,4 @@
 interface:
   display_name: "DeepSeek Harness"
-  short_description: "Auto-bind chats and reuse verified project results"
+  short_description: "Search, recheck changes and continue DeepSeek chats"
   default_prompt: "Use $deepseek-harness for a second opinion or document check. Try a verified project answer first. Use a private reviewer session for independent checks."

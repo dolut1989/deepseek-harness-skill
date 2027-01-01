@@ -33,6 +33,10 @@ async def main():
                 return r.structured_content or json.loads(r.content[0].text)
             assert (await call(None))['state']=='recipient-required'
             assert (await call('another-caller'))['state']=='denied'
+            suggestion=await session.call_tool('analyze',{'ticket':job['ticket'],'similar':True},meta={'threadId':'demo-caller'})
+            assert not suggestion.is_error
+            data=suggestion.structured_content or json.loads(suggestion.content[0].text)
+            assert data['remote_calls']==0 and data['matches']==[]
             assert await call('demo-caller')==dict(state='cache-miss',remote_calls=0)
             def fake(req):
                 Path(req['receipt']).write_text('fixture')

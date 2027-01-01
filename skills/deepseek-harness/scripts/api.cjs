@@ -46,10 +46,37 @@ async function connect() {
   });
   return {
     hostPid: info.pid,
+    async visibility() {
+      const streamId=randomUUID();
+      return new Promise((resolve,reject)=>{
+        const stop=()=>{
+          clearTimeout(timer);
+          socket.off('message',onFrame);
+          if(socket.readyState===WS.OPEN)socket.send(JSON.stringify({type:'cancel',streamId}));
+        };
+        function onFrame(raw){
+          let frame;
+          try {frame=JSON.parse(raw.toString());} catch {return;}
+          if(frame.streamId!==streamId)return;
+          stop();
+          const v=frame.value?.value;
+          if(frame.type!=='item' || frame.value?.type!=='baseline' ||
+              !Array.isArray(v?.archivedSessionIds) || !Array.isArray(v?.pinnedSessionIds)){
+            reject(Error('Workspace status unavailable.'));return;
+          }
+          resolve({archived:new Set(v.archivedSessionIds),pinned:new Set(v.pinnedSessionIds)});
+        }
+        const timer=setTimeout(()=>{stop();reject(Error('Workspace status timeout.'));},4500);
+        socket.on('message',onFrame);
+        socket.send(JSON.stringify({type:'open',streamId,endpoint:'workspace/follow',payload:{args:{}}}));
+      });
+    },
     async rpc(method, args, timeoutMs = 40000) {
-      if (!/^(session\/(create|rename|list|prompt|state|wait|events|projections)|models\/catalog|workspace\/list)$/.test(method)) {
+      if (!/^(session\/(create|rename|list|prompt|state|wait|events|projections)|models\/catalog|workspace\/(list|archiveSession|unarchiveSession))$/.test(method)) {
         throw new Error('Операция не разрешена адаптером.');
       }
+      if(method.endsWith('archiveSession') && (!/^session-[a-f0-9-]{36}$/.test(args?.request?.sessionId) ||
+        Object.keys(args.request).length!==1))throw Error('Only one session ID is allowed.');
       if (socket.readyState !== WS.OPEN) throw new Error('Канал Harness закрыт. Запрос не повторён автоматически.');
       const rpcId = randomUUID();
       const r = await fetch(new URL('/api/' + method, origin), {

@@ -6,20 +6,27 @@ const { connect, stateDir, safeError } = require('./api.cjs');
 const { normalizedTitle, projectKey, hash, chooseChat, ensureBinding, ensureIdle, analyzeEvents } = require('./core.cjs');
 
 const routes=require('./routes.cjs');
-async function ensureRoute(api,project,role='chat',who){
-  return routes.ensure(api,await canonicalProject(project),role,who,{lock,bindings,chats});
+const retention=require('./retention.cjs');
+async function ensureRoute(api,project,role='chat',who,rotate=false){
+  const root=await canonicalProject(project);
+  const target=await routes.ensure(api,root,role,who,{lock,bindings,chats,rotate});
+  if(rotate && role!=='reviewer'){
+    try{await retention.maintain(api,root,{lock,bindings,apply:true});}
+    catch{process.stderr.write('Retention deferred. Use archive-preview to inspect.\n');}
+  }
+  return target;
 }
 function args(argv) {
   const out={command:argv[0]||'help'};
-  const valued=new Set(['chat','session-id','project','prompt-file','request-id','wait-seconds','run']);
+  const valued=new Set(['chat','session-id','project','prompt-file','handoff-file','request-id','wait-seconds','run']);
   for(let i=1;i<argv.length;i++) {
     const k=argv[i].replace(/^--/,'');
     if(!argv[i].startsWith('--')||!valued.has(k)||!argv[i+1]||argv[i+1].startsWith('--')) throw new Error('Неизвестный или неполный аргумент: '+argv[i]);
     if (Object.hasOwn(out, k)) throw new Error('Duplicate argument: --' + k);
     out[k]=argv[++i];
   }
-  const allowed={ensure:['project'],list:['chat','project'],bind:['chat','session-id','project'],status:['project'],
-    send:['project','prompt-file','request-id','wait-seconds'],wait:['project','run','wait-seconds'],help:[],'--help':[]}[out.command];
+  const allowed={'archive-preview':['project'],restore:['project','session-id'],ensure:['project'],list:['chat','project'],bind:['chat','session-id','project'],status:['project'],
+    send:['project','prompt-file','handoff-file','request-id','wait-seconds'],wait:['project','run','wait-seconds'],help:[],'--help':[]}[out.command];
   if (!Array.isArray(allowed)) throw new Error("Unknown command. Use help.");
   for(const k of Object.keys(out))if(k!=='command'&&!allowed.includes(k))throw new Error(`Параметр --${k} не применяется к ${out.command}. Сначала выберите чат через bind.`);
   return out;
@@ -64,7 +71,7 @@ async function chats(api) {
       projections=(await api.rpc('session/projections',{request:{sessionId:row.sessionId}}))?.values;
     }
     result.push({sessionId:row.sessionId,title:projections?.title||'',cwd:projections?.workingDirectory||row.cwd||null,
-      running:row.running,subagent:row.origin==='subagent',model:projections?.modelSelection?.next||null});
+      updatedAt:row.updatedAt,running:row.running,subagent:row.origin==='subagent',model:projections?.modelSelection?.next||null});
   }
   return result;
 }
@@ -114,7 +121,10 @@ async function waitRun(api,run,runDir,seconds) {
       const answerPath=path.join(runDir,'answer.md');
       try { await writeNew(answerPath,evidence.text+'\n'); }
       catch(e) { if(e.code!=='EEXIST')throw e;if((await fs.readFile(answerPath,'utf8'))!==evidence.text+'\n') throw new Error('Сохранённый ответ изменился; исходная копия не перезаписана.'); }
-      result.answerFile=answerPath;return result;
+      result.answerFile=answerPath;
+      try{await retention.confirm(run,evidence,h.records);}
+      catch{result.handoff='verification-unavailable';}
+      return result;
     }
     const state=await api.rpc('session/state',{request:{sessionId:run.sessionId}});
     if(!state?.running&&!state?.queue?.length&&!state?.pendingInput?.length&&!recheckedIdle) {
@@ -136,15 +146,21 @@ function runDirectory(id) {
 async function main(argv=process.argv.slice(2), open=connect) {
   const options=args(argv);
   if(options.command==='help'||options.command==='--help') {
-    console.log('harness-chat ensure [--project ПУТЬ]\nharness-chat list [--chat "Название"]\nharness-chat bind --chat "Название" [--session-id ID] [--project ПУТЬ]\nharness-chat status [--project ПУТЬ]\nharness-chat send --prompt-file ФАЙЛ [--project ПУТЬ] [--request-id ID] [--wait-seconds 90]\nharness-chat wait --run ID [--project ПУТЬ] [--wait-seconds 90]\nТекст отправляется модели через аккаунт Harness.');return;
+    console.log('harness-chat archive-preview [--project ПУТЬ]\nharness-chat restore --session-id ID [--project ПУТЬ]\nharness-chat ensure [--project ПУТЬ]\nharness-chat list [--chat "Название"]\nharness-chat bind --chat "Название" [--session-id ID] [--project ПУТЬ]\nharness-chat status [--project ПУТЬ]\nharness-chat send --prompt-file ФАЙЛ [--handoff-file approved.json] [--project ПУТЬ] [--request-id ID] [--wait-seconds 90]\nharness-chat wait --run ID [--project ПУТЬ] [--wait-seconds 90]\nТекст отправляется модели через аккаунт Harness.');return;
   }
-  if(!['ensure','list','bind','status','send','wait'].includes(options.command))throw new Error('Неизвестная команда. Используйте help.');
+  if(!['archive-preview','restore','ensure','list','bind','status','send','wait'].includes(options.command))throw new Error('Неизвестная команда. Используйте help.');
   const seconds=Number(options['wait-seconds']||90);
   if(!Number.isFinite(seconds)||seconds<0||seconds>600)throw new Error('wait-seconds: от 0 до 600.');
   const project=await canonicalProject(options.project);
   const api=await open();
   let release;
   try {
+    if(['archive-preview','restore'].includes(options.command)){
+      const restore=options.command==='restore'?options['session-id']:'';
+      if(restore===undefined)throw Error('Session ID required.');
+      const items=await retention.maintain(api,project,{lock,bindings,restore});
+      print({status:restore?'restored':'preview',items});return;
+    }
     if(options.command==='ensure'){
       const chat=await ensureRoute(api,project);
       print({status:'bound',...chat});return;
@@ -160,7 +176,7 @@ async function main(argv=process.argv.slice(2), open=connect) {
       release=await lock('bindings');
       const prior=await bindings();
       const key=projectKey(project);ensureBinding(prior,key,chosen);
-      const record={projectKey:key,project,sessionId:chosen.sessionId,chat:chosen.title,harnessCwd:chosen.cwd,boundAt:new Date().toISOString()};
+      const record={manual:true,projectKey:key,project,sessionId:chosen.sessionId,chat:chosen.title,harnessCwd:chosen.cwd,boundAt:new Date().toISOString()};
       await fs.appendFile(path.join(stateDir,'bindings.jsonl'),JSON.stringify(record)+'\n',{mode:0o600});
       print({status:'bound',...record,cwdMatches:chosen.cwd?projectKey(chosen.cwd)===key:false});return;
     }
@@ -170,7 +186,14 @@ async function main(argv=process.argv.slice(2), open=connect) {
       prompt=await fs.readFile(path.resolve(options['prompt-file']),'utf8');
       if(!prompt.trim() || Buffer.byteLength(prompt,'utf8')>1024*1024)throw new Error('Empty or oversized prompt.');
     }
-    const bound=options.command==='send' ? await ensureRoute(api,project) : await chooseBound(api,project);
+    const requestId=options.command==='wait' ? options.run : (options['request-id']||randomUUID());
+    if(!requestId)throw Error('Missing request ID.');
+    const runDir=runDirectory(requestId);
+    let existing;
+    try { existing=await json(path.join(runDir,'request.json')); } catch(e) { if(e.code!=='ENOENT')throw e; }
+    if(options.command==='wait' && !existing)throw Error('Unknown run.');
+    const bound=existing ? await routes.resume(api,project,existing,chats) : options.command==='send' ?
+      await ensureRoute(api,project,'chat',process.env.CODEX_THREAD_ID,true) : await chooseBound(api,project);
     if(options.command==='status') {
       const state=await api.rpc('session/state',{request:{sessionId:bound.sessionId}});
       print({binding:bound,state:{running:state.running,queued:state.queue?.length,pendingInput:state.pendingInput?.length}});return;
@@ -182,9 +205,6 @@ async function main(argv=process.argv.slice(2), open=connect) {
       if(run.requestId!==options.run||run.projectKey!==bound.projectKey||run.sessionId!==bound.sessionId)throw new Error('Запуск относится к другому проекту или чату.');
       print(await waitRun(api,run,runDir,seconds));return;
     }
-    const requestId=options['request-id']||randomUUID();const runDir=runDirectory(requestId);
-    let existing;
-    try { existing=await json(path.join(runDir,'request.json')); } catch(e) { if(e.code!=='ENOENT')throw e; }
     if(existing) {
       if(existing.requestId!==requestId||existing.projectKey!==bound.projectKey||existing.sessionId!==bound.sessionId||existing.promptHash!==hash(prompt))throw new Error('request-id уже связан с другим текстом, проектом или чатом. Ничего не отправлено.');
       const result=await waitRun(api,existing,runDir,seconds);print({...result,resent:false,reusedRequest:true});return;
@@ -195,9 +215,12 @@ async function main(argv=process.argv.slice(2), open=connect) {
     const model=current.modelSelection?.next ?? (await api.rpc('models/catalog',{})).default;
     if(current.title!==bound.title || !model?.provider?.startsWith('deepseek-') || !model?.model?.startsWith('deepseek-'))
       throw Error('Confirm the destination and select a direct DeepSeek model before sending.');
-    const wireText=`Codex → DeepSeek\nЗапрос: ${requestId}\n\nРежим обсуждения: отвечай по переданному материалу, без инструментов и изменений файлов. Не считай это подтверждением чтения всей папки проекта.\n\n${prompt.trim()}`;
+    const brief=await routes.handoff(bound,process.env.CODEX_THREAD_ID,options['handoff-file']);
+    if(Buffer.byteLength(brief+prompt)>1048576)throw Error('Oversized prompt with handoff.');
+    const checkFact=brief ? JSON.parse(brief.split('\n')[1]).keyFact : undefined;
+    const wireText=`Codex → DeepSeek\nЗапрос: ${requestId}\n\nРежим обсуждения: отвечай по переданному материалу, без инструментов и изменений файлов. Не считай это подтверждением чтения всей папки проекта.\n\n${brief}${prompt.trim()}`;
     const run={requestId,sessionId:bound.sessionId,chat:bound.title,project,projectKey:bound.projectKey,
-      baseline:before.cursor,promptHash:hash(prompt),wireHash:hash(wireText),createdAt:new Date().toISOString()};
+      briefIncluded:!!brief,briefHash:brief?hash(brief):undefined,checkFact,baseline:before.cursor,promptHash:hash(prompt),wireHash:hash(wireText),createdAt:new Date().toISOString()};
     await fs.mkdir(path.join(stateDir,'runs'),{recursive:true});
     await fs.mkdir(runDir);
     await writeNew(path.join(runDir,'request.json'),run);
@@ -206,7 +229,9 @@ async function main(argv=process.argv.slice(2), open=connect) {
       const receipt=await api.rpc('session/prompt',{request:{requestId,sessionId:bound.sessionId,mode:'queue',
         content:[{type:'text',text:wireText}],clientTimeZone:Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'}});
       await writeNew(path.join(runDir,'receipt.json'),receipt);
-      print({status:'accepted',sessionId:bound.sessionId,chat:bound.title,requestId,runDir});
+      try{await routes.remember(bound,process.env.CODEX_THREAD_ID,brief);}
+      catch{process.stderr.write('Brief persistence failed. Confirm the next handoff.\n');}
+      print({status:'accepted',briefIncluded:!!brief,sessionId:bound.sessionId,chat:bound.title,requestId,runDir});
     } catch(e) {
       await writeNew(path.join(runDir,'delivery-error.json'),{error:safeError(e),time:new Date().toISOString(),automaticRetry:false});
       throw new Error(`Отправка не подтверждена; автоматического повтора нет. Проверьте wait --run ${requestId}. ${safeError(e)}`);
@@ -215,4 +240,4 @@ async function main(argv=process.argv.slice(2), open=connect) {
   } finally { if(release)await release();await api.close(); }
 }
 if(require.main===module)main().catch(e=>{print({status:'error',error:safeError(e),...(e.candidates?{candidates:e.candidates}:{})});process.exitCode=1;});
-module.exports={args,history,lock,main,ensureRoute};
+module.exports={bindings,args,history,lock,main,ensureRoute};

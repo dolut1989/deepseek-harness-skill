@@ -31,7 +31,7 @@ python -I -B -X utf8 tests/documents_test.py
 .\tests\install.test.ps1
 ```
 
-To test migration, pass a separate extracted, trusted copy of tag v0.1.0 or v0.2.0 to `.\tests\upgrade.test.ps1 -Previous <directory>`. The test runs that copy's installer in a temporary profile. For an MCP check after SDK installation run `& $py -I -B -X utf8 tests/mcp_smoke.py`. It checks scoped access, shared hits and cache-only misses over stdio with a temporary home. None of these tests verify a live provider's model accuracy or current subscription costs.
+To test migration, pass a separate extracted, trusted copy of tag v0.1.0, v0.2.0 or v0.3.0 to `.\tests\upgrade.test.ps1 -Previous <directory>`. The test runs that copy's installer in a temporary profile. For an MCP check after SDK installation run `& $py -I -B -X utf8 tests/mcp_smoke.py`. It checks scoped access, shared hits and cache-only misses over stdio with a temporary home. None of these tests verify a live provider's model accuracy or current subscription costs.
 
 ## Public package layout
 

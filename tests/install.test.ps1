@@ -20,7 +20,7 @@ try {
     & $setup | Out-Null
     if ((Test-Path -LiteralPath $state) -or [IO.File]::ReadAllText($patch) -ne $prior) { throw 'Preview changed profile' }
     & $setup -Install | Out-Null
-    foreach ($file in @('scripts\discuss.py','scripts\bridge.py','scripts\transport.cjs','scripts\server.py','scripts\routes.cjs','references\documents.md')) {
+    foreach ($file in @('scripts\discuss.py','scripts\bridge.py','scripts\transport.cjs','scripts\server.py','scripts\routes.cjs','scripts\semantic.py','scripts\sections.py','scripts\meter.py','scripts\setup_models.py','scripts\retention.cjs','references\documents.md')) {
         if (!(Test-Path -LiteralPath (Join-Path $testHome ".codex\skills\deepseek-harness\$file"))) { throw "Missing $file" }
     }
     $docBin = Join-Path $testHome '.local\bin\codex-deepseek.ps1'

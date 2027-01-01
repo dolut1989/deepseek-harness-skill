@@ -18,7 +18,7 @@ test('provision once, keep existing bindings, fail closed on conflicts',async t=
     if(method==='session/list')return {items};
     if(method==='session/create'){
       const {sessionId,cwd}=request;
-      items.push({sessionId,cwd,projections:{values:{title:'New'}}});
+      items.push({sessionId,cwd,formatStatus:'current',running:false,blank:false,updatedAt:Date.now(),projections:{values:{title:'New'}}});
       if(fail)throw Error('interrupted');
       return {sessionId};
     }
@@ -46,6 +46,95 @@ test('provision once, keep existing bindings, fail closed on conflicts',async t=
   await assert.rejects(protect(reader.sessionId,'chat'));
   await assert.rejects(protect(analyst.sessionId,'reviewer','R1'));
   await protect(reader.sessionId,'reviewer','R1');
+  // Context pressure applies to idle, automatically managed sessions only.
+  const routes=require('../skills/deepseek-harness/scripts/routes.cjs');
+  const model={provider:'deepseek-account',model:'deepseek-flash',reasoningEffort:'high'};
+  let pressure=849,running=false,wrong=false;
+  const normal=api.rpc.bind(api);
+  api.rpc=async(method,params)=>{
+    if(method==='models/catalog')return {default:model};
+    if(method==='session/state')return {running,cursor:19};
+    if(method==='session/projections'){
+      const c=items.find(r=>r.sessionId===params.request.sessionId);
+      return {values:{title:c.projections.values.title,workingDirectory:c.cwd,
+        modelSelection:{next:wrong?{...model,model:'other'}:model},contextPressure:{projectedTokens:pressure,contextWindow:1000}}};
+    }
+    return normal(method,params);
+  };
+  const rotate=()=>ensureRoute(api,project,'chat','user-one',true);
+  assert.equal((await rotate()).sessionId,one.sessionId);
+  const approved=path.join(project,'approved.json');
+  await fs.writeFile(approved,JSON.stringify({decisions:'Approved choice'}));
+  await routes.remember(one,'user-one',await routes.handoff(one,'user-one',approved));
+  assert.throws(()=>routes.validateBrief('{"next":"password in text"}'));
+  assert.throws(()=>routes.validateBrief('{"next":"\\u0070assword"}'));
+  await assert.rejects(routes.handoff(one,'user-one','../other.json'));
+  pressure=850;running=true;
+  await assert.rejects(rotate());
+  running=false;wrong=true;
+  await assert.rejects(rotate());
+  wrong=false;
+  assert.equal(items.length,5);
+  const next=await rotate();
+  assert.notEqual(next.sessionId,one.sessionId);
+  assert.equal(next.title,one.title+' · 2');
+  const carry=await routes.handoff(next,'user-one');
+  assert.match(carry,/Approved choice/);
+  await routes.remember(next,'user-one',carry);
+  assert.equal(await routes.handoff(next,'user-one'),'');
+  assert.equal(await routes.handoff(next,'user-two'),'');
+  assert.equal(await routes.handoff(reader,'user-one'),'');
+  const original=await routes.resume(api,project,{...one,chat:one.title},async()=>[one,next]);
+  assert.equal(original.sessionId,one.sessionId);
+  await assert.rejects(routes.resume(api,other,{...one,chat:one.title},async()=>[one,next]));
+  // No real clock, no real workspace changes.
+  const retention=require('../skills/deepseek-harness/scripts/retention.cjs');
+  const {bindings,lock}=require('../skills/deepseek-harness/scripts/cli.cjs');
+  const marked=new Set(),pinned=new Set();
+  api.visibility=async()=>({pinned,archived:marked});
+  const real=api.rpc.bind(api);
+  let prompts=[];
+  api.rpc=async(method,params)=>{
+    if(method==='session/state')return {cursor:19,running:false,queue:[],pendingInput:prompts};
+    if(method==='workspace/archiveSession'){
+      assert.deepEqual(params.request,{sessionId:one.sessionId});
+      marked.add(one.sessionId);
+      return {archivedSessionIds:[...marked]};
+    }
+    if(method==='workspace/unarchiveSession'){
+      assert.deepEqual(params.request,{sessionId:one.sessionId});
+      marked.clear();return {archivedSessionIds:[]};
+    }
+    return real(method,params);
+  };
+  const keep=(opts={})=>retention.maintain(api,project,{lock,bindings,now:Date.now()+91*86400000,...opts});
+  assert.equal((await keep({now:Date.now()+89*86400000}))[0].status,'retained');
+  assert.equal((await keep())[0].status,'needs-review');
+  const {hash}=require('../skills/deepseek-harness/scripts/core.cjs');
+  const checkFact='Approved choice',wire='Memo '+checkFact;
+  const receipt={briefHash:hash(wire),wireHash:hash(wire),checkFact,sessionId:next.sessionId,projectKey:next.projectKey};
+  const ev={completion:'completed',toolsObserved:[],text:'wrong',turn:1,userSeq:3};
+  const h=[{event:{seq:3,data:{content:[{type:'text',text:wire}]}}}];
+  await retention.confirm(receipt,ev,h);
+  assert.equal((await keep())[0].status,'needs-review');
+  ev.text=checkFact;
+  await retention.confirm(receipt,ev,h);
+  assert.equal((await keep())[0].status,'eligible');
+  assert.equal(marked.size,0);
+  pinned.add(one.sessionId);await keep({apply:true});pinned.clear();
+  prompts=['pending'];await keep({apply:true});prompts=[];
+  items[0].updatedAt++;await keep({apply:true});items[0].updatedAt--;
+  items[2].parentSessionId=one.sessionId;await keep({apply:true});items[2].parentSessionId=undefined;
+  assert.equal(marked.size,0);
+  assert.equal((await keep({apply:true}))[0].status,'archived');
+  assert.equal(marked.size,1);
+  await assert.rejects(keep({restore:next.sessionId}));
+  assert.equal((await keep({restore:one.sessionId}))[0].status,'restored');
+  await keep({apply:true});
+  assert.equal(marked.size,0);
+  await fs.appendFile(path.join(stateDir,'bindings.jsonl'),JSON.stringify({...one,chat:one.title,manual:true})+'\n');
+  assert.equal((await rotate()).sessionId,one.sessionId);
+  assert.equal(items.length,6);
   const old=items[0].cwd;
   items[0].cwd=other;
   await assert.rejects(ensureRoute(api,project),/wrong project/);
@@ -54,10 +143,10 @@ test('provision once, keep existing bindings, fail closed on conflicts',async t=
   await assert.rejects(ensureRoute(api,project),/title changed/);
   items.shift();
   await assert.rejects(ensureRoute(api,project));
-  assert.equal(items.length,4);
+  assert.equal(items.length,5);
   fail=true;
   await assert.rejects(ensureRoute(api,other),/interrupted/);
   await assert.rejects(ensureRoute(api,other),/incomplete/);
-  assert.equal(items.length,5);
+  assert.equal(items.length,6);
   await assert.rejects(ensureRoute(api,home));
 });
