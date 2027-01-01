@@ -12,7 +12,7 @@ $exe = Join-Path $env:LOCALAPPDATA 'Programs\DeepSeek Harness\DeepSeek Harness.e
 $files = @('SKILL.md','agents\openai.yaml','scripts\api.cjs','scripts\cli.cjs','scripts\core.cjs','scripts\discovery.mjs','references\protocol.md')
 $documentBin = Join-Path $env:USERPROFILE '.local\bin\codex-deepseek.ps1'
 $added = @('scripts\bridge.py','scripts\server.py','scripts\transport.cjs','scripts\discuss.py','references\documents.md')
-$files += $added
+$files += $added + @('scripts\routes.cjs')
 $utf = [Text.UTF8Encoding]::new($false,$true)
 $uri = [Uri]::new((Join-Path $target 'scripts\discovery.mjs')).AbsoluteUri.Replace("'","''")
 $snippet = @(
@@ -55,21 +55,47 @@ function Assert-DesktopClosed {
 foreach ($cmd in @('harness-chat.cmd','codex-deepseek.ps1')) {
     if (!(Test-Path -LiteralPath (Join-Path $PSScriptRoot $cmd) -PathType Leaf)) { throw "Missing launcher: $cmd" }
 }
-if (Test-Path -LiteralPath $documentBin) { throw "Already exists, refusing to overwrite: $documentBin" }
 if ($Upgrade) {
-    # Upgrade only the original public v0.1.0. Leave the existing patch and all runtime state intact.
+    # Upgrade an unmodified official release. Leave the existing patch and all runtime state intact.
     if (!$yaml.Replace("$([char]13)$([char]10)","$([char]10)").Contains($snippet.Replace("$([char]13)$([char]10)","$([char]10)")) -or
-        !(Test-Path -LiteralPath $state -PathType Container)) { throw 'Expected an existing v0.1.0 profile.' }
+        !(Test-Path -LiteralPath $state -PathType Container)) { throw 'Expected an existing official profile.' }
     $me = [Security.Principal.WindowsIdentity]::GetCurrent().User
     $existing = Get-Acl -LiteralPath $state
     $rules = $existing.GetAccessRules($true,$true,[Security.Principal.SecurityIdentifier])
     if (!$existing.AreAccessRulesProtected -or $rules.Count -ne 1 -or $rules[0].IdentityReference.Value -ne $me.Value) {
         throw 'Unexpected permissions on existing state.'
     }
-    $originalHashes=@{
-        'SKILL.md'='669E0F08BF5BCEC9BF37994D895E5AF3759793A5A17DCB361EBCBC82F934C2CC'
-        'agents\openai.yaml'='B31DD1D8FE59BDAB0D100D99113D8C50D6611D8EF0467273364FF7AE732D1E25'
+    $hasDocuments = Test-Path -LiteralPath $documentBin
+    if ($hasDocuments) {
+        $version='v0.2.0'
+        if ((Get-TextHash $documentBin) -ne (Get-TextHash (Join-Path $PSScriptRoot 'codex-deepseek.ps1'))) { throw 'Custom document launcher.' }
+        $originalHashes=@{
+            'SKILL.md'='D7B7A1E8C969646EC0797910F1D0912232B9F8EE76644BB7CAAC0535E03F24B0'
+            'agents\openai.yaml'='44EB0E9EFA31B4AE92181E2429D820A0D0DA16D338BADE1089C06B44AF88798C'
+            'references\documents.md'='347F196ECCC6D854CBE2BFE1B0108A41B69DC387563523CA10DAFCC3339C9670'
+            'references\protocol.md'='A3652C6527EF28F300FFB09C1B5DCB519634B71D2F1741B90261A634B1EA0520'
+            'scripts\api.cjs'='8CEBDFBCB5B22152292A8030A0CC26E5928B95F0DD22AD2243BBC0AD1663E4F4'
+            'scripts\bridge.py'='195F712A0F61BDF960AAEC63485D308C086484570DE8BDA20EEB6372565B1AF6'
+            'scripts\cli.cjs'='DD63D59ADFF86C3FABE4DAE8EC83969AEF66BF8F86F59CC5B9FCFFBDBFB2D745'
+            'scripts\core.cjs'='13E84ADB7728482D8B6E352ACC5DCDC3AD78E825CE1A618665605CF94D14E969'
+            'scripts\discovery.mjs'='997E1E668E33825C60547ABAF8854A191CB08BCF7269D5124CA1E9053849B1F2'
+            'scripts\discuss.py'='76F9EE9B899E82B0FBD061C1F24C728316609B350345F57373F3F19CF2CF31C0'
+            'scripts\server.py'='490C1DD7D4BD36024167894A0133D8005060577B8F79EBAEF05405E10DDFA318'
+            'scripts\transport.cjs'='F1A9F61759ED8369DC38E02FB607A151EBEE343212FDD1CBB0043531C92CFBA9'
+        }
+    } else {
+        $version='v0.1.0'
+        $originalHashes=@{
+            'SKILL.md'='669E0F08BF5BCEC9BF37994D895E5AF3759793A5A17DCB361EBCBC82F934C2CC'
+            'agents\openai.yaml'='B31DD1D8FE59BDAB0D100D99113D8C50D6611D8EF0467273364FF7AE732D1E25'
+            'references\protocol.md'='A3652C6527EF28F300FFB09C1B5DCB519634B71D2F1741B90261A634B1EA0520'
+            'scripts\api.cjs'='8CEBDFBCB5B22152292A8030A0CC26E5928B95F0DD22AD2243BBC0AD1663E4F4'
+            'scripts\cli.cjs'='DD63D59ADFF86C3FABE4DAE8EC83969AEF66BF8F86F59CC5B9FCFFBDBFB2D745'
+            'scripts\core.cjs'='13E84ADB7728482D8B6E352ACC5DCDC3AD78E825CE1A618665605CF94D14E969'
+            'scripts\discovery.mjs'='997E1E668E33825C60547ABAF8854A191CB08BCF7269D5124CA1E9053849B1F2'
+        }
     }
+    $added=@($files | Where-Object { !$originalHashes.ContainsKey($_) })
     foreach ($f in $files) {
         $to = Join-Path $target $f
         Test-OrdinaryPath $to
@@ -78,25 +104,26 @@ if ($Upgrade) {
             continue
         }
         $expected = if ($originalHashes.ContainsKey($f)) { $originalHashes[$f] } else { Get-TextHash (Join-Path $source $f) }
-        if ((Get-TextHash $to) -ne $expected) { throw "Modified v0.1.0 file: $f" }
+        if ((Get-TextHash $to) -ne $expected) { throw "Modified $version file: $f" }
         if ($originalHashes.ContainsKey($f) -and (Get-Item -LiteralPath $to).LinkType) { throw "Linked file: $f" }
     }
     if ((Get-TextHash $bin) -ne (Get-TextHash (Join-Path $PSScriptRoot 'harness-chat.cmd'))) { throw 'Custom chat launcher.' }
-    Write-Output "Upgrade v0.1.0 in $target. Back up the two original skill descriptors under $state. Keep Harness settings, bindings and runs."
+    Write-Output "Upgrade $version in $target. Back up original files under $state. Keep Harness settings, bindings and runs."
     if (!$Install) { Write-Output 'Preview only. Use -Upgrade -Install to apply.'; return }
     Assert-DesktopClosed
-    $backup = Join-Path $state ('before-0.2.0-' + [guid]::NewGuid().ToString())
+    $backup = Join-Path $state ('before-0.3.0-' + [guid]::NewGuid().ToString())
     foreach ($f in $originalHashes.Keys) {
         $to = Join-Path $backup $f
         [void][IO.Directory]::CreateDirectory((Split-Path -Parent $to))
         [IO.File]::Copy((Join-Path $target $f),$to,$false)
     }
     foreach ($f in $added) { [IO.File]::Copy((Join-Path $source $f),(Join-Path $target $f),$false) }
-    [IO.File]::Copy((Join-Path $PSScriptRoot 'codex-deepseek.ps1'),$documentBin,$false)
+    if (!$hasDocuments) { [IO.File]::Copy((Join-Path $PSScriptRoot 'codex-deepseek.ps1'),$documentBin,$false) }
     foreach ($f in $originalHashes.Keys) { [IO.File]::Copy((Join-Path $source $f),(Join-Path $target $f),$true) }
-    Write-Output "Upgraded. Original descriptors: $backup"
+    Write-Output "Upgraded. Original files: $backup"
     return
 }
+if (Test-Path -LiteralPath $documentBin) { throw "Already exists, refusing to overwrite: $documentBin" }
 if ($yaml.Contains('codex-harness-discovery') -or $yaml.Contains('deepseek-harness/scripts')) {
     throw 'An entry already exists. Nothing overwritten. Check the installed version.'
 }

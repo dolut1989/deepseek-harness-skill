@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.3.0](https://github.com/dolut1989/deepseek-harness-skill/releases/tag/v0.3.0)
+
+- Create and reuse a visible project chat with `ensure` or the first send. Check names, working directories and the direct DeepSeek model before dispatch.
+- Share exact verified document results across ordinary project threads with separate tickets. Give each independent reviewer a private session and cache.
+- Preserve jobs from prior versions without sharing them. Upgrade verified 0.1.0 and 0.2.0 installations with backups.
+
 ## [0.2.0](https://github.com/dolut1989/deepseek-harness-skill/releases/tag/v0.2.0)
 
 - Unified discussion, document analysis and local result reuse in one Codex skill.

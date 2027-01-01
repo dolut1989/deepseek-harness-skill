@@ -4,6 +4,10 @@ The desktop plugin asks the running Harness host for its own loopback entry and 
 
 The client uses a limited set of session methods. It serializes its own sends to the same session through a Windows named pipe. Manual typing in Harness remains possible. An answer must match the request ID and turn. The client never substitutes the newest answer when it cannot find a match.
 
+## Routing
+
+`ensure` returns the verified session and a `created` flag. It provisions the default discussion chat only when no binding exists. A private append-only journal, `routes-v3.jsonl`, records a random planned session ID and the role before creation. On ambiguous delivery, the next request can recover the same visible ID with the expected name and folder. If these do not match, inspect Harness before continuing. Never silently adopt a different chat. Named pipes serialize binding operations and per-session sends.
+
 ## Command results
 
 Each stdout line is one JSON object except for help. The sending command can emit several lines.

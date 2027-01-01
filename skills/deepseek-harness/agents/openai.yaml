@@ -1,4 +1,4 @@
 interface:
   display_name: "DeepSeek Harness"
-  short_description: "Discuss, check excerpts and reuse local results"
-  default_prompt: "Use $deepseek-harness for a second opinion or document check. Reuse an exact verified answer when available."
+  short_description: "Auto-bind chats and reuse verified project results"
+  default_prompt: "Use $deepseek-harness for a second opinion or document check. Try a verified project answer first. Use a private reviewer session for independent checks."

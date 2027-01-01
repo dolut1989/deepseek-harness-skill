@@ -47,7 +47,7 @@ async function connect() {
   return {
     hostPid: info.pid,
     async rpc(method, args, timeoutMs = 40000) {
-      if (!/^(session\/(list|prompt|state|wait|events|projections)|workspace\/list)$/.test(method)) {
+      if (!/^(session\/(create|rename|list|prompt|state|wait|events|projections)|models\/catalog|workspace\/list)$/.test(method)) {
         throw new Error('Операция не разрешена адаптером.');
       }
       if (socket.readyState !== WS.OPEN) throw new Error('Канал Harness закрыт. Запрос не повторён автоматически.');

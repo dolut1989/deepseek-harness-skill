@@ -14,7 +14,7 @@ def discuss(a):
     _,row=read(root,a.prompt_file)
     text='Codex → DeepSeek\nОтветь на вопрос по переданному материалу. Без инструментов, чтения файлов и изменений проекта.\n\n'+row['text']
     check(len(text.encode())<=MAX_PACKET,'packet-too-large')
-    cmd=dict(session=a.session,project=str(root),id=a.request_id,title=a.title,seconds=12)
+    cmd=dict(caller=who,session=a.session,project=str(root),id=a.request_id,title=a.title,seconds=12)
     check(DATA.parent.is_dir() and not DATA.is_symlink() and not DATA.is_junction(),'install-required')
     DATA.mkdir(exist_ok=True)
     receipt=DATA/('dialog-'+a.request_id+'.json')

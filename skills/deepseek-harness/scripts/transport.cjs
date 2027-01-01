@@ -4,7 +4,8 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const scripts = __dirname;
 const {connect} = require(path.join(scripts,'api.cjs'));
-const {history,lock} = require(path.join(scripts,'cli.cjs'));
+const {protect,isPrivateCaller}=require('./routes.cjs');
+const {history,lock,ensureRoute} = require(path.join(scripts,'cli.cjs'));
 const {projectKey,ensureIdle,analyzeEvents} = require(path.join(scripts,'core.cjs'));
 
 async function invoke(api, cmd, save) {
@@ -12,7 +13,7 @@ async function invoke(api, cmd, save) {
   const target = {sessionId:session};
   const projections = (await api.rpc('session/projections',{request:target})).values;
   const here = projections.workingDirectory;
-  const actual = projections.modelSelection?.next;
+  const actual = projections.modelSelection?.next ?? (await api.rpc('models/catalog',{})).default;
   if (!here || projectKey(await fs.realpath(here)) !== projectKey(await fs.realpath(project)))
     return {state:'wrong-project'};
   if (!actual?.model || !actual.provider || !projections.title) return {state:'missing-session-metadata'};
@@ -49,6 +50,16 @@ async function invoke(api, cmd, save) {
   }
 }
 async function run(cmd,save) {
+  if(cmd.action==='ensure'){
+    const api=await connect();
+    try{
+      const chat=await ensureRoute(api,cmd.project,cmd.role,cmd.caller);
+      return {state:'bound',session:chat.sessionId,title:chat.title,created:chat.created};
+    }finally{await api.close();}
+  }
+  if(cmd.role!=='reviewer' && await isPrivateCaller(cmd.project,cmd.caller))
+    throw Error('Private review only.');
+  await protect(cmd.session,cmd.role||'chat',cmd.caller);
   const release = await lock(cmd.session);
   try {
     const api=await connect();

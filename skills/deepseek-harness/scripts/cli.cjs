@@ -5,6 +5,10 @@ const { randomUUID } = require('node:crypto');
 const { connect, stateDir, safeError } = require('./api.cjs');
 const { normalizedTitle, projectKey, hash, chooseChat, ensureBinding, ensureIdle, analyzeEvents } = require('./core.cjs');
 
+const routes=require('./routes.cjs');
+async function ensureRoute(api,project,role='chat',who){
+  return routes.ensure(api,await canonicalProject(project),role,who,{lock,bindings,chats});
+}
 function args(argv) {
   const out={command:argv[0]||'help'};
   const valued=new Set(['chat','session-id','project','prompt-file','request-id','wait-seconds','run']);
@@ -14,7 +18,7 @@ function args(argv) {
     if (Object.hasOwn(out, k)) throw new Error('Duplicate argument: --' + k);
     out[k]=argv[++i];
   }
-  const allowed={list:['chat','project'],bind:['chat','session-id','project'],status:['project'],
+  const allowed={ensure:['project'],list:['chat','project'],bind:['chat','session-id','project'],status:['project'],
     send:['project','prompt-file','request-id','wait-seconds'],wait:['project','run','wait-seconds'],help:[],'--help':[]}[out.command];
   if (!Array.isArray(allowed)) throw new Error("Unknown command. Use help.");
   for(const k of Object.keys(out))if(k!=='command'&&!allowed.includes(k))throw new Error(`Параметр --${k} не применяется к ${out.command}. Сначала выберите чат через bind.`);
@@ -32,7 +36,18 @@ async function bindings() {
   return result;
 }
 async function lock(name) {
-  const pipe='\\\\.\\pipe\\codex-harness-'+hash(name).slice(0,32);
+  // Different Windows profiles need separate locks. Briefly queue simultaneous route requests.
+  const key=hash(stateDir+'|'+name).slice(0,32);
+  for(let i=0;;i++){
+    try{return await takeLock(key);}
+    catch(e){
+      if(name!=='bindings' || i>=50)throw e;
+      await new Promise(resolve=>setTimeout(resolve,100));
+    }
+  }
+}
+async function takeLock(key) {
+  const pipe='\\\\.\\pipe\\codex-harness-'+key;
   const server=net.createServer(s=>s.end());
   await new Promise((resolve,reject)=>{
     server.once('error',()=>reject(new Error('Другой вызов уже работает с этой привязкой или чатом. Дождитесь его завершения.')));
@@ -121,21 +136,27 @@ function runDirectory(id) {
 async function main(argv=process.argv.slice(2), open=connect) {
   const options=args(argv);
   if(options.command==='help'||options.command==='--help') {
-    console.log('harness-chat list [--chat "Название"]\nharness-chat bind --chat "Название" [--session-id ID] [--project ПУТЬ]\nharness-chat status [--project ПУТЬ]\nharness-chat send --prompt-file ФАЙЛ [--project ПУТЬ] [--request-id ID] [--wait-seconds 90]\nharness-chat wait --run ID [--project ПУТЬ] [--wait-seconds 90]\nТолько существующий чат. Текст отправляется модели через аккаунт Harness.');return;
+    console.log('harness-chat ensure [--project ПУТЬ]\nharness-chat list [--chat "Название"]\nharness-chat bind --chat "Название" [--session-id ID] [--project ПУТЬ]\nharness-chat status [--project ПУТЬ]\nharness-chat send --prompt-file ФАЙЛ [--project ПУТЬ] [--request-id ID] [--wait-seconds 90]\nharness-chat wait --run ID [--project ПУТЬ] [--wait-seconds 90]\nТекст отправляется модели через аккаунт Harness.');return;
   }
-  if(!['list','bind','status','send','wait'].includes(options.command))throw new Error('Неизвестная команда. Используйте help.');
+  if(!['ensure','list','bind','status','send','wait'].includes(options.command))throw new Error('Неизвестная команда. Используйте help.');
   const seconds=Number(options['wait-seconds']||90);
   if(!Number.isFinite(seconds)||seconds<0||seconds>600)throw new Error('wait-seconds: от 0 до 600.');
   const project=await canonicalProject(options.project);
   const api=await open();
   let release;
   try {
+    if(options.command==='ensure'){
+      const chat=await ensureRoute(api,project);
+      print({status:'bound',...chat});return;
+    }
     if(options.command==='list') {
       const all=await chats(api); print({chats:all.filter(c=>!c.subagent&&(!options.chat||normalizedTitle(c.title)===normalizedTitle(options.chat)))});return;
     }
     if(options.command==='bind') {
       if(!options.chat&&!options['session-id'])throw new Error('Нужно название чата или точный session-id.');
       const chosen=chooseChat(await chats(api),options.chat,options['session-id']);
+      await routes.verifyFolder(chosen,project);
+      await routes.protect(chosen.sessionId,'chat');
       release=await lock('bindings');
       const prior=await bindings();
       const key=projectKey(project);ensureBinding(prior,key,chosen);
@@ -143,7 +164,13 @@ async function main(argv=process.argv.slice(2), open=connect) {
       await fs.appendFile(path.join(stateDir,'bindings.jsonl'),JSON.stringify(record)+'\n',{mode:0o600});
       print({status:'bound',...record,cwdMatches:chosen.cwd?projectKey(chosen.cwd)===key:false});return;
     }
-    const bound=await chooseBound(api,project);
+    let prompt;
+    if(options.command==='send'){
+      if(!options['prompt-file'])throw new Error('Нужен --prompt-file с согласованным текстом.');
+      prompt=await fs.readFile(path.resolve(options['prompt-file']),'utf8');
+      if(!prompt.trim() || Buffer.byteLength(prompt,'utf8')>1024*1024)throw new Error('Empty or oversized prompt.');
+    }
+    const bound=options.command==='send' ? await ensureRoute(api,project) : await chooseBound(api,project);
     if(options.command==='status') {
       const state=await api.rpc('session/state',{request:{sessionId:bound.sessionId}});
       print({binding:bound,state:{running:state.running,queued:state.queue?.length,pendingInput:state.pendingInput?.length}});return;
@@ -155,10 +182,6 @@ async function main(argv=process.argv.slice(2), open=connect) {
       if(run.requestId!==options.run||run.projectKey!==bound.projectKey||run.sessionId!==bound.sessionId)throw new Error('Запуск относится к другому проекту или чату.');
       print(await waitRun(api,run,runDir,seconds));return;
     }
-    if(!options['prompt-file'])throw new Error('Нужен --prompt-file с согласованным текстом.');
-    const prompt=await fs.readFile(path.resolve(options['prompt-file']),'utf8');
-    if(!prompt.trim())throw new Error('Пустое сообщение не отправляется.');
-    if(Buffer.byteLength(prompt,'utf8')>1024*1024)throw new Error('Пакет больше 1 МБ. Разделите его по задаче, не отправляйте весь проект.');
     const requestId=options['request-id']||randomUUID();const runDir=runDirectory(requestId);
     let existing;
     try { existing=await json(path.join(runDir,'request.json')); } catch(e) { if(e.code!=='ENOENT')throw e; }
@@ -167,6 +190,11 @@ async function main(argv=process.argv.slice(2), open=connect) {
       const result=await waitRun(api,existing,runDir,seconds);print({...result,resent:false,reusedRequest:true});return;
     }
     const before=await api.rpc('session/state',{request:{sessionId:bound.sessionId}});ensureIdle(before);
+    const current=(await api.rpc('session/projections',{request:{sessionId:bound.sessionId}})).values;
+    await routes.verifyFolder({cwd:current.workingDirectory},project);
+    const model=current.modelSelection?.next ?? (await api.rpc('models/catalog',{})).default;
+    if(current.title!==bound.title || !model?.provider?.startsWith('deepseek-') || !model?.model?.startsWith('deepseek-'))
+      throw Error('Confirm the destination and select a direct DeepSeek model before sending.');
     const wireText=`Codex → DeepSeek\nЗапрос: ${requestId}\n\nРежим обсуждения: отвечай по переданному материалу, без инструментов и изменений файлов. Не считай это подтверждением чтения всей папки проекта.\n\n${prompt.trim()}`;
     const run={requestId,sessionId:bound.sessionId,chat:bound.title,project,projectKey:bound.projectKey,
       baseline:before.cursor,promptHash:hash(prompt),wireHash:hash(wireText),createdAt:new Date().toISOString()};
@@ -187,4 +215,4 @@ async function main(argv=process.argv.slice(2), open=connect) {
   } finally { if(release)await release();await api.close(); }
 }
 if(require.main===module)main().catch(e=>{print({status:'error',error:safeError(e),...(e.candidates?{candidates:e.candidates}:{})});process.exitCode=1;});
-module.exports={args,history,lock,main};
+module.exports={args,history,lock,main,ensureRoute};

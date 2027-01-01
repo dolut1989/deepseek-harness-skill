@@ -27,13 +27,24 @@ async def main():
         async with ClientSession(read,write) as session:
             await session.initialize()
             assert sorted(x.name for x in (await session.list_tools()).tools)==['analyze','status']
-            async def call(who):
-                r=await session.call_tool('analyze',{'ticket':job['ticket'],'cache_only':True},meta={'threadId':who} if who else {})
+            async def call(who,handle=job):
+                r=await session.call_tool('analyze',{'ticket':handle['ticket'],'cache_only':True},meta={'threadId':who} if who else {})
                 assert not r.is_error
                 return r.structured_content or json.loads(r.content[0].text)
             assert (await call(None))['state']=='recipient-required'
             assert (await call('another-caller'))['state']=='denied'
             assert await call('demo-caller')==dict(state='cache-miss',remote_calls=0)
-            print('OK - MCP stdio, scoped identity, cache-only miss, no provider calls')
+            def fake(req):
+                Path(req['receipt']).write_text('fixture')
+                return dict(state='completed',session=req['session'],model=req['model'],id=req['id'],
+                    turn=1,text=json.dumps(dict(answer='17',citations=[dict(src=1,line=1,quote='value 17')])))
+            jobs.transport=fake
+            jobs.call(job['ticket'],project,'demo-caller')
+            peer=jobs.prepare(root=project,recipient='another-caller',session='session-'+'a'*36,title='demo',
+                     role='analyst',model='test',question='How many?',sources=['demo.md'])
+            hit=await call('another-caller',peer)
+            assert hit['state']=='cached' and hit['remote_calls']==0 and hit['data']['answer']=='17'
+            assert (await call('demo-caller',peer))['state']=='denied'
+            print('OK - MCP stdio, scoped identity, shared result, cache-only miss, no provider calls')
 
 if __name__=='__main__':asyncio.run(main())

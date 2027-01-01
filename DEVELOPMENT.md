@@ -26,16 +26,16 @@ Open a fresh Codex chat in the project root and call `status`. Use `analyze` wit
 From the repository root on Windows with Node.js 24 and Python 3.13, run the following tests. Harness and an account are unnecessary. Use a disposable test directory for TEMP and TMP. Set `HARNESS_KEEP_FIXTURES=1` to retain the original Windows and Node test profiles. Python tests keep their synthetic fixtures in the temporary directory.
 
 ```powershell
-node --test tests/core.test.cjs tests/bridge.test.cjs tests/transport.test.cjs
+node --test tests/core.test.cjs tests/bridge.test.cjs tests/transport.test.cjs tests/routes.test.cjs
 python -I -B -X utf8 tests/documents_test.py
 .\tests\install.test.ps1
 ```
 
-To test migration, pass a separate extracted, trusted copy of tag v0.1.0 to `.\tests\upgrade.test.ps1 -Previous <directory>`. The test runs that copy's installer in a temporary profile. For an MCP check after SDK installation run `& $py -I -B -X utf8 tests/mcp_smoke.py`. It checks scoped access and cache-only misses over stdio with a temporary home. None of these tests verify a live provider's model accuracy or current subscription costs.
+To test migration, pass a separate extracted, trusted copy of tag v0.1.0 or v0.2.0 to `.\tests\upgrade.test.ps1 -Previous <directory>`. The test runs that copy's installer in a temporary profile. For an MCP check after SDK installation run `& $py -I -B -X utf8 tests/mcp_smoke.py`. It checks scoped access, shared hits and cache-only misses over stdio with a temporary home. None of these tests verify a live provider's model accuracy or current subscription costs.
 
 ## Public package layout
 
 - `install.ps1` installs one Codex skill and two launchers. It creates a private state directory during a fresh install and preserves it on upgrade.
-- `api.cjs`, `core.cjs`, `cli.cjs` and `discovery.mjs` implement local desktop access, bindings, request correlation and the bound chat CLI.
+- `api.cjs`, `core.cjs`, `cli.cjs` `routes.cjs` and `discovery.mjs` implement local desktop access, bindings, request correlation and the bound chat CLI.
 - `transport.cjs` and `discuss.py` make one-off requests by exact ID without rebinding the project.
 - `bridge.py` prepares bounded excerpts, verifies source lines, stores job results and reports usage. `server.py` exposes the optional MCP interface.

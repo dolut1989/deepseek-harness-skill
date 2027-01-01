@@ -2,7 +2,9 @@
 
 [![Windows checks](https://github.com/dolut1989/deepseek-harness-skill/actions/workflows/test.yml/badge.svg)](https://github.com/dolut1989/deepseek-harness-skill/actions/workflows/test.yml) · [Download ZIP](https://github.com/dolut1989/deepseek-harness-skill/releases/latest) · [Русский](README.md) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
 
-One Windows skill for three ways to work with DeepSeek from Codex. Conversations stay visible in the selected Harness Desktop chat.
+Version 0.3.0 creates and binds a visible Harness Desktop chat on first use from a Windows project root. Run `harness-chat ensure` to do so without sending a prompt. Existing bindings take priority. Missing or renamed destinations stop the request.
+
+Document jobs automatically select an analyst or editor session. Ordinary Codex threads in the same project reuse matching verified results with separate tickets. Start each blind check in a fresh Codex thread with `--role reviewer`. Reviewers get separate sessions and private caches. Older answers stay private. See [Document analysis](skills/deepseek-harness/references/documents.md).
 
 | Mode | Try asking Codex | Expected result |
 |---|---|---|
@@ -14,7 +16,7 @@ Local code reads the selected ranges so Codex can work with a compact result and
 
 ## Windows setup
 
-Use PowerShell 5.1 or 7, Codex with its default `%USERPROFILE%\.codex\skills` directory and Harness Desktop under `%LOCALAPPDATA%\Programs\DeepSeek Harness`. Open Harness, sign in and create a named chat. The installer expects an existing YAML list in `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml`.
+Use PowerShell 5.1 or 7, Codex with its default `%USERPROFILE%\.codex\skills` directory and Harness Desktop under `%LOCALAPPDATA%\Programs\DeepSeek Harness`. Open Harness, sign in and choose a direct DeepSeek default model for new sessions. The installer expects an existing YAML list in `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml`.
 
 Bound chat messages use the runtime bundled with Harness. Install **Python 3.13+** with `python.exe` on PATH for pinned sessions, document checks and local reuse. The optional MCP setup is separate. The installer neither downloads packages nor edits Codex configuration.
 
@@ -36,7 +38,7 @@ $client = Join-Path $env:USERPROFILE '.local\bin\harness-chat.cmd'
 
 4. Ask Codex to use `$deepseek-harness`. Name the exact destination and material you authorize. If two titles match, check the project path and session ID.
 
-### Upgrading from 0.1.0
+### Upgrading from 0.1.0 or 0.2.0
 
 Run the preview in the newly extracted directory. Quit Harness before applying.
 
@@ -45,13 +47,13 @@ Run the preview in the newly extracted directory. Quit Harness before applying.
 .\install.ps1 -Upgrade -Install
 ```
 
-The installer verifies the original public files, backs up the old skill descriptors and preserves the profile, bindings and runs. It stops on local changes or collisions. Review any customized installation before merging updates.
+The installer verifies the original public files, backs up the previous skill files and preserves the profile, bindings and runs. It stops on local changes or collisions. Review any customized installation before merging updates.
 
 ## Checking results
 
 - For discussion, wait for `completed`. After `accepted` or uncertain delivery, keep the same request ID. See [chat commands](skills/deepseek-harness/SKILL.md) and [protocol and recovery](skills/deepseek-harness/references/protocol.md).
 - Document inputs support UTF-8 TXT, MD, CSV, TSV, JSON, JSONL, SRT and VTT. Select up to 12 sources of up to 16 MiB each. The combined request is capped at 1 MiB. Lines start at 1. Check quoted text in context before relying on a conclusion.
-- Matching covers project, thread, role, session, model, input hashes, ranges, rules and question. Tickets expire after 30 minutes. Prepare again in the same thread with Harness open to retrieve a matching result. Use `--cache-only` with a current ticket to prevent a remote call even on a miss. Look for `cached` and `remote_calls=0`. Free-form discussion is separate from document caching.
+- Matching covers project, role, model, input hashes, ranges, rules and question. Tickets expire after 30 minutes. Prepare again in the same thread with Harness open to retrieve a matching result. Use `--cache-only` with a current ticket to prevent a remote call even on a miss. Look for `cached` and `remote_calls=0`. Free-form discussion is separate from document caching.
 - [Document commands](skills/deepseek-harness/references/documents.md) · [Optional MCP setup and tests](DEVELOPMENT.md).
 
 ## Privacy and disabling

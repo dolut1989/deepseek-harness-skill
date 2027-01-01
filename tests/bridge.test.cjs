@@ -42,12 +42,15 @@ test('fake host accepts one request and recovers after a lost acknowledgment', a
   await fs.mkdir(api.stateDir,{recursive:true});
   const {main} = require('../skills/deepseek-harness/scripts/cli.cjs');
   await assert.rejects(api.connect(),/Нет данных подключения/);
-  let count=0;
+  const project=path.join(temp,'project');
+  await fs.mkdir(project);
+  let count=0, provider='deepseek-account';
   let text='';
   const events=[];
   const row=(type,seq,data)=>({event:{type,seq,data}});
   const host={async close(){},async rpc(method,args) {
-    if(method==='session/list')return {items:[{sessionId:'demo',projections:{values:{title:'Review'}}}]};
+    if(method==='session/list')return {items:[{sessionId:'demo',cwd:project,projections:{values:{title:'Review'}}}]};
+    if(method==='session/projections')return {values:{title:'Review',workingDirectory:project,modelSelection:{next:{provider,model:'deepseek-flash'}}}};
     if(method==='session/state')return {running:false,queue:[],pendingInput:[],cursor:0};
     if(method==='session/events')return {cursor:4,hasMore:false,records:events};
     if(method==='session/prompt'){
@@ -63,8 +66,8 @@ test('fake host accepts one request and recovers after a lost acknowledgment', a
   }};
   const results=[];
   t.mock.method(console,'log',line=>results.push(JSON.parse(line)));
-  const run=(...argv)=>main([...argv,'--project',temp],async()=>host);
-  const file=path.join(temp,'question.txt');
+  const run=(...argv)=>main([...argv,'--project',project],async()=>host);
+  const file=path.join(project,'question.txt');
   await fs.writeFile(file,'Example packet');
   await run('bind','--chat','Review');
   const send=()=>run('send','--prompt-file',file,'--request-id','demo1');
@@ -78,5 +81,7 @@ test('fake host accepts one request and recovers after a lost acknowledgment', a
   assert.equal(results.at(-1).resent,false);
   await fs.writeFile(file,'Changed packet');
   await assert.rejects(send(),/request-id/);
+  provider='other';
+  await assert.rejects(run('send','--prompt-file',file,'--request-id','demo2'),/direct DeepSeek/);
   assert.equal(count,1);
 });

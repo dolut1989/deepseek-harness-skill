@@ -40,6 +40,84 @@ class Cases(unittest.TestCase):
         self.assertEqual(local()['data'],actual['data'])
         self.assertEqual(len(self.sent),1)
 
+    def test_project_reuse_private_ticket(self):
+        peer=str(uuid.uuid4())
+        mine=self.prep()
+        theirs=self.prep(recipient=peer)
+        self.assertNotEqual(mine,theirs)
+        with self.assertRaises(b.Refused):self.repo.call(mine,self.root,peer)
+        with self.assertRaises(b.Refused):self.run_job(theirs)
+        self.run_job(mine)
+        result=self.repo.call(theirs,self.root,peer,cache_only=True)
+        self.assertEqual((result['state'],result['remote_calls'],len(self.sent)),('cached',0,1))
+        self.assertEqual(self.repo.metrics(self.root,peer)['local_hits'],1)
+        self.assertEqual(self.repo.metrics(self.root,peer)['deepseek_reported'],{})
+        with self.repo.open() as db: db.execute('UPDATE grants_v3 SET issued=0 WHERE recipient=?',(peer,))
+        with self.assertRaises(b.Refused):self.repo.call(theirs,self.root,peer)
+        self.assertEqual(self.run_job(mine)['state'],'cached')
+        self.assertEqual(self.repo.call(self.prep(recipient=peer),self.root,peer)['state'],'cached')
+
+    def test_shared_answer_only_exact_match(self):
+        peer=str(uuid.uuid4())
+        self.run_job(self.prep())
+        other=self.home/'Other'
+        other.mkdir()
+        (other/'a.md').write_bytes(self.doc.read_bytes())
+        for delta,expected in [({},'cached'),({'role':'editor'},'cache-miss'),({'model':'other'},'cache-miss'),
+                               ({'root':other},'cache-miss'),({'question':'Другая цифра?'},'cache-miss'),
+                               ({'sources':['a.md::1-2']},'cache-miss')]:
+            t=self.prep(session='session-'+str(uuid.uuid4()),recipient=peer,**delta)
+            actual=self.repo.call(t,delta.get('root',self.root),peer,cache_only=True)
+            self.assertEqual(actual['state'],expected,delta)
+        self.doc.write_text('Changed\nРазрешённый текст 7.',encoding='utf-8')
+        t=self.prep(recipient=peer)
+        self.assertEqual(self.repo.call(t,self.root,peer,cache_only=True)['state'],'cache-miss')
+        self.assertEqual(len(self.sent),1)
+
+    def test_independent_readers(self):
+        self.run_job(self.prep())
+        first,second,third=[str(uuid.uuid4()) for _ in range(3)]
+        private='session-'+str(uuid.uuid4())
+        with self.assertRaises(b.Refused):self.prep(role='reviewer',session=private)
+        a=self.prep(recipient=first,role='reviewer',session=private)
+        with self.assertRaises(b.Refused):self.prep(recipient=first)
+        with self.assertRaises(b.Refused):self.prep(recipient=second,session=private,role='reviewer')
+        with self.assertRaises(b.Refused):self.prep(recipient=second,session=private)
+        with self.assertRaises(b.Refused):self.repo.call(a,self.root,second)
+        self.assertEqual(self.repo.call(a,self.root,first,cache_only=True)['state'],'cache-miss')
+        self.repo.call(a,self.root,first)
+        self.assertEqual(self.repo.call(a,self.root,first)['state'],'cached')
+        b2=self.prep(recipient=second,role='reviewer',session='session-'+str(uuid.uuid4()))
+        self.assertEqual(self.repo.call(b2,self.root,second,cache_only=True)['state'],'cache-miss')
+        self.repo.call(b2,self.root,second)
+        c=self.prep(recipient=third,role='reviewer',session='session-'+str(uuid.uuid4()),question='Private?')
+        self.repo.call(c,self.root,third)
+        self.assertEqual(self.repo.call(self.prep(question='Private?'),self.root,self.user,cache_only=True)['state'],'cache-miss')
+        self.assertEqual(len(self.sent),4)
+        with self.repo.open() as db:self.assertEqual(db.execute('SELECT COUNT(*) FROM published_v3').fetchone()[0],1)
+
+    def test_two_callers_one_send(self):
+        peer=str(uuid.uuid4())
+        tickets=[(self.prep(),self.user),(self.prep(recipient=peer),peer)]
+        with concurrent.futures.ThreadPoolExecutor(2) as pool:
+            states=list(pool.map(lambda p:self.repo.call(p[0],self.root,p[1])['state'],tickets))
+        self.assertEqual(len(self.sent),1)
+        self.assertIn('completed',states)
+        for t,who in tickets:self.assertEqual(self.repo.call(t,self.root,who)['state'],'cached')
+
+    def test_reject_legacy_and_invalid_result(self):
+        t=self.prep()
+        with self.repo.open() as db:
+            db.execute("INSERT INTO jobs(k,ticket,scope,state,created,result) VALUES('legacy','old','{}','completed',0,'{}')")
+        with self.assertRaises(b.Refused):self.run_job('e'*64)
+        self.assertEqual(self.repo.call(t,self.root,self.user,cache_only=True)['state'],'cache-miss')
+        self.answer['citations'][0]['line']=777
+        self.assertEqual(self.run_job(t)['state'],'invalid-result')
+        peer=str(uuid.uuid4())
+        t=self.prep(recipient=peer,session='session-'+str(uuid.uuid4()))
+        self.assertEqual(self.repo.call(t,self.root,peer,cache_only=True)['state'],'cache-miss')
+        with self.repo.open() as db:self.assertEqual(db.execute("SELECT COUNT(*) FROM jobs WHERE k='legacy'").fetchone()[0],1)
+
     def test_exact(self):
         t=self.prep()
         self.assertEqual(self.prep(),t)
@@ -104,7 +182,7 @@ class Cases(unittest.TestCase):
     def test_expiry(self):
         ticket=self.prep()
         self.run_job(ticket)
-        with self.repo.open() as db: db.execute('UPDATE jobs SET created=0')
+        with self.repo.open() as db: db.execute('UPDATE grants_v3 SET issued=0')
         with self.assertRaises(b.Refused):self.run_job(ticket)
         second=self.prep()
         self.assertNotEqual(second,ticket)
