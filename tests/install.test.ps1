@@ -20,6 +20,11 @@ try {
     & $setup | Out-Null
     if ((Test-Path -LiteralPath $state) -or [IO.File]::ReadAllText($patch) -ne $prior) { throw 'Preview changed profile' }
     & $setup -Install | Out-Null
+    foreach ($file in @('scripts\discuss.py','scripts\bridge.py','scripts\transport.cjs','scripts\server.py','references\documents.md')) {
+        if (!(Test-Path -LiteralPath (Join-Path $testHome ".codex\skills\deepseek-harness\$file"))) { throw "Missing $file" }
+    }
+    $docBin = Join-Path $testHome '.local\bin\codex-deepseek.ps1'
+    if (!(Test-Path -LiteralPath $docBin)) {throw 'Missing document launcher'}
     $after = [IO.File]::ReadAllText($patch)
     $m = [regex]::Match($after,"name: '(file:[^']+)'")
     if (!$after.StartsWith($prior) -or !$m.Success) { throw 'Invalid patch' }
@@ -27,7 +32,7 @@ try {
     if (!(Test-Path -LiteralPath $entry) -or !(Test-Path -LiteralPath $launcher)) { throw 'Missing installation file' }
     if ([IO.File]::ReadAllText((Join-Path $state 'desktop.before.yml')) -ne $prior) { throw 'Wrong backup' }
     $rejected = $false
-    try { & $setup -Install | Out-Null } catch { $rejected = $_.Exception.Message -like 'An entry already exists*' }
+    try { & $setup -Install | Out-Null } catch { $rejected = $_.Exception.Message -like '*already exists*' }
     if (!$rejected -or [IO.File]::ReadAllText($patch) -ne $after) { throw 'Repeated installation changed the profile' }
     Write-Output 'OK - preview, installation, ACL, file URI, original settings, backup and repeat installation.'
 } finally {
@@ -35,7 +40,7 @@ try {
     $env:LOCALAPPDATA = $local
     $base = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')
     $resolved = (Resolve-Path -LiteralPath $testRoot).ProviderPath
-    if ((Split-Path -Parent $resolved) -eq $base -and (Split-Path -Leaf $resolved) -match '^harness-test-[a-f0-9-]{36}$') {
+    if (!$env:HARNESS_KEEP_FIXTURES -and (Split-Path -Parent $resolved) -eq $base -and (Split-Path -Leaf $resolved) -match '^harness-test-[a-f0-9-]{36}$') {
         Remove-Item -LiteralPath $resolved -Recurse -Force
     }
 }

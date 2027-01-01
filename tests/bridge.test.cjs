@@ -31,7 +31,7 @@ test('rejects unexpected redirects and filters credentials from errors', () => {
 
 test('fake host accepts one request and recovers after a lost acknowledgment', async t => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(),'harness-cli-'));
-  t.after(()=>fs.rm(temp,{recursive:true,force:true}));
+  if (!process.env.HARNESS_KEEP_FIXTURES) t.after(()=>fs.rm(temp,{recursive:true,force:true}));
   // Isolate both modules before any CLI operation. No connection or real account.
   t.mock.method(globalThis, 'fetch', async () => { throw new Error('Network disabled for tests'); });
   t.mock.method(os, 'homedir', () => temp);

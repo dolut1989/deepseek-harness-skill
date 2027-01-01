@@ -1,84 +1,65 @@
 # DeepSeek Harness for Codex
 
-[Русский](README.md) · [Windows setup](#windows-setup) · [Connection and recovery](skills/deepseek-harness/references/protocol.md) · [MIT License](LICENSE)
+[![Windows checks](https://github.com/dolut1989/deepseek-harness-skill/actions/workflows/test.yml/badge.svg)](https://github.com/dolut1989/deepseek-harness-skill/actions/workflows/test.yml) · [Download ZIP](https://github.com/dolut1989/deepseek-harness-skill/releases/latest) · [Русский](README.md) · [Changelog](CHANGELOG.md) · [MIT](LICENSE)
 
-Ask DeepSeek for a second opinion from Codex. The reply appears in an existing, named Harness Desktop chat, so you can follow the conversation without copying messages between windows.
+One Windows skill for three ways to work with DeepSeek from Codex. Conversations stay visible in the selected Harness Desktop chat.
 
-> **Try this in Codex**
->
-> Use $deepseek-harness to ask the “Review” chat whether my retry strategy could duplicate requests. Share only the example below. Tell me where you agree and what remains uncertain.
+| Mode | Try asking Codex | Expected result |
+|---|---|---|
+| Discussion | “In the Review chat, ask DeepSeek if retrying my example could duplicate a request. Share only the example.” | A second opinion in the chosen chat |
+| Document analysis | “Compare lines 10–45 and 70–95 of docs/spec.md. I authorize sending these lines to Review. Cite conflicting deadlines.” | A short answer with exact quotes and source line numbers |
+| Local reuse | “Retrieve the same analysis from the local cache only. Do not send anything on a miss.” | A saved result or `cache-miss` without another model call |
 
-Each project folder maps to a specific chat ID. The client rejects ambiguous titles and busy chats. It tracks the request and its turn, so other messages in the chat cannot silently replace the answer.
+Local code reads the selected ranges so Codex can work with a compact result and up to four verified quotes. The local result store is independent of provider prefix caching. Actual savings vary by task.
 
 ## Windows setup
 
-You need Windows PowerShell 5.1 or PowerShell 7, Codex with the standard user skill directory, and DeepSeek Harness Desktop installed under `%LOCALAPPDATA%\Programs\DeepSeek Harness`. Open Harness, sign in, create a named chat and quit the app from the system tray. The installer expects an existing YAML list in `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml`.
+Use PowerShell 5.1 or 7, Codex with its default `%USERPROFILE%\.codex\skills` directory and Harness Desktop under `%LOCALAPPDATA%\Programs\DeepSeek Harness`. Open Harness, sign in and create a named chat. The installer expects an existing YAML list in `%USERPROFILE%\.dsh\profiles\desktop\cordis.patch.yml`.
 
-1. Choose **Code → Download ZIP** and extract the archive. Review [install.ps1](install.ps1) and the [desktop plugin](skills/deepseek-harness/scripts/discovery.mjs).
-2. Open PowerShell in the extracted folder. Run the first command for a preview. Run the second when the proposed changes look right.
+Bound chat messages use the runtime bundled with Harness. Install **Python 3.13+** with `python.exe` on PATH for pinned sessions, document checks and local reuse. The optional MCP setup is separate. The installer neither downloads packages nor edits Codex configuration.
 
-   ```powershell
-   .\install.ps1
-   .\install.ps1 -Install
-   ```
+1. Extract the [latest release](https://github.com/dolut1989/deepseek-harness-skill/releases/latest) and inspect [install.ps1](install.ps1) and the [desktop plugin](skills/deepseek-harness/scripts/discovery.mjs).
+2. Quit Harness through the system tray. In the extracted directory, preview the paths before installing.
 
-3. Reopen Harness, replace `Review` with your chat title, and try the following commands. Neither calls a model.
+```powershell
+.\install.ps1
+.\install.ps1 -Install
+```
 
-   ```powershell
-   $client = Join-Path $env:USERPROFILE '.local\bin\harness-chat.cmd'
-   & $client help
-   & $client list --chat 'Review'
-   ```
-
-4. Start a fresh Codex chat and try the example above. Some command-line messages and the discussion preamble are in Russian.
-
-The installer copies the skill and launcher, creates a private directory for state, backs up the profile patch and appends one marked plugin block. It refuses to overwrite an existing setup. The client uses Node.js and WebSocket support bundled with Harness. No npm installation is required.
-
-This is an independent integration that depends on internal desktop interfaces. Runtime discovery and launcher help were checked on Harness **0.4.0-rc.1**. Message handling was tested against a simulated host. Other versions may differ.
-
-### If Windows blocks the installer
-
-Check `Get-ExecutionPolicy -List`. If local scripts are allowed and the script is marked as downloaded, inspect the source and contents first. For a trusted copy, [unblock that file only](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/unblock-file) with `Unblock-File -LiteralPath .\install.ps1`. Respect administrator policy. No global policy change is necessary.
-
-If `help` works from PowerShell but the app is unavailable in Codex, check permissions to run the local client in your desktop environment. Keep authorization data outside the project.
-
-## From the command line
-
-Open PowerShell in your project folder. Use `--session-id` if more than one chat has the same title. A chat may be bound to only one project at a time.
+3. Reopen Harness and start a fresh Codex chat in your project. These checks do not call a model.
 
 ```powershell
 $client = Join-Path $env:USERPROFILE '.local\bin\harness-chat.cmd'
-$project = (Get-Location).Path
-& $client bind --chat 'Review' --project $project
-& $client status --project $project
+& $client help
+& $client list --chat 'Review'
 ```
 
-**The next command sends text to the configured model.** Review your UTF-8 file first. Provider charges may apply.
+4. Ask Codex to use `$deepseek-harness`. Name the exact destination and material you authorize. If two titles match, check the project path and session ID.
+
+### Upgrading from 0.1.0
+
+Run the preview in the newly extracted directory. Quit Harness before applying.
 
 ```powershell
-$id = [guid]::NewGuid().ToString()
-& $client send --project $project --prompt-file '.\question.txt' --request-id $id
+.\install.ps1 -Upgrade
+.\install.ps1 -Upgrade -Install
 ```
 
-Read each JSON line. After `accepted`, look for `completed`. If you see `pending` or lose the connection, reuse the same request ID to check progress.
+The installer verifies the original public files, backs up the old skill descriptors and preserves the profile, bindings and runs. It stops on local changes or collisions. Review any customized installation before merging updates.
 
-```powershell
-& $client wait --project $project --run $id
-```
+## Checking results
 
-## Privacy and removal
+- For discussion, wait for `completed`. After `accepted` or uncertain delivery, keep the same request ID. See [chat commands](skills/deepseek-harness/SKILL.md) and [protocol and recovery](skills/deepseek-harness/references/protocol.md).
+- Document inputs support UTF-8 TXT, MD, CSV, TSV, JSON, JSONL, SRT and VTT. Select up to 12 sources of up to 16 MiB each. The combined request is capped at 1 MiB. Lines start at 1. Check quoted text in context before relying on a conclusion.
+- Matching covers project, thread, role, session, model, input hashes, ranges, rules and question. Tickets expire after 30 minutes. Prepare again in the same thread with Harness open to retrieve a matching result. Use `--cache-only` with a current ticket to prevent a remote call even on a miss. Look for `cached` and `remote_calls=0`. Free-form discussion is separate from document caching.
+- [Document commands](skills/deepseek-harness/references/documents.md) · [Optional MCP setup and tests](DEVELOPMENT.md).
 
-The plugin runs inside Harness. The local connection secret, project bindings, backup, prompts and replies are stored in the user's private `%USERPROFILE%\.codex\deepseek-harness` directory. Protect that directory and keep it out of issue reports. Harness applies its own model and tool permissions. See [SECURITY.md](SECURITY.md).
+## Privacy and disabling
 
-To disable the plugin, quit Harness, remove only the marked block from `# BEGIN deepseek-harness-skill` through `# END deepseek-harness-skill` in the desktop patch and restart Harness. You can then remove the installed `.local\bin\harness-chat.cmd` and `.codex\skills\deepseek-harness` under your home directory. Keep your separate local history and backup private.
+Provider charges may apply. Harness keeps chat history. Local connection details, project bindings, backups, answers and receipts live under `%USERPROFILE%\.codex\deepseek-harness`. This skill does not encrypt that store. Enforce tool restrictions in Harness and keep credentials, personal information and unapproved documents out of prompts and reports. Read [SECURITY.md](SECURITY.md).
 
-## Development
+If installation is blocked, inspect the archive and `Get-ExecutionPolicy -List`. Respect administrator policy. Never publish connection data for troubleshooting.
 
-Run on Windows with Node.js 24 or newer. Tests use synthetic messages, a fake host and a temporary profile.
+To disable, quit Harness, remove only the marked block from `# BEGIN deepseek-harness-skill` through `# END deepseek-harness-skill` in the profile patch, then reopen Harness. Set `enabled = false` under the optional MCP server's Codex configuration if applicable. History stays separate.
 
-```powershell
-node --test tests/core.test.cjs tests/bridge.test.cjs
-.\tests\install.test.ps1
-```
-
-For bug reports, include versions, sanitized reproduction steps and expected behavior. Leave out personal paths, chat contents and identifiers.
+This independent project uses internal desktop interfaces that may change. Some local messages are in Russian. GitHub Actions tests use synthetic material without real accounts or provider requests.

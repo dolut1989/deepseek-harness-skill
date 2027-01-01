@@ -20,3 +20,13 @@ coverage/
 *.bak
 .DS_Store
 Thumbs.db
+
+# Optional document analysis runtime and local job store
+.venv/
+__pycache__/
+*.pyc
+*.sqlite3*
+*.db
+bridge-*.json
+dialog-*.json
+dialog-*.key

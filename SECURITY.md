@@ -8,3 +8,12 @@ This project is an independent client for the current user's local Harness Deskt
 - If you suspect exposure, stop the integration, review account activity and follow the provider's recovery instructions. Removing a local file does not remove a message from the service.
 
 Use the repository's private vulnerability reporting option if available. Otherwise, open a public issue asking for a private contact channel without including details that could expose a user. Use synthetic data for all examples.
+
+## Document jobs and trust boundaries
+
+- The Windows launcher, CLI and optional MCP server run as your OS user. Use only a trusted Python installation. The standard installer creates a user-only state directory. Avoid shared, redirected or synced directories. Local SQLite data and receipts under `documents` include questions, source paths, digests, tickets, answers, usage and job metadata. Cache hits read the source files again to detect changes.
+- A session is dedicated to a project and a single document role. A visible chat retains earlier exchanges. Do not mix confidential contexts or use an author's chat for blind review. The local role labels are routing safeguards, not OS identities.
+- Treat files, quotes and model output as untrusted. Checks on path components, size, sensitive patterns and exact quotations reduce accidental disclosure and citation errors. They cannot detect every secret, guarantee that a source is true, or ensure that model tools never run. Use documents you control, review the intended excerpts and configure the provider's permissions before submitting data.
+- A document ticket expires after 30 minutes and is scoped to the originating project and caller. Keep it private. Do not set or spoof thread identifiers. Do not give the running server untrusted clients. Neither stdio nor an application-level thread ID isolates untrusted code running under your own Windows account.
+- If a request stalls, poll the existing job. An unconfirmed or interrupted dispatch may already have reached the provider. Do not issue a replacement request solely because an acknowledgment was lost.
+- `--cache-only` and `cache_only=true` prevent remote sends for document retrieval. Preparing a ticket uses local session metadata. Submitting a normal uncached job sends the selected text and question to the configured provider through Harness. Review provider retention and billing terms before doing so.
